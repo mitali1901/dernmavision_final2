@@ -18,7 +18,8 @@ export async function POST(request: Request) {
     }
 
     const isDev = process.env.NODE_ENV === "development";
-    if (!process.env.RESEND_API_KEY && !isDev) {
+    const emailDeliveryConfigured = Boolean(process.env.SMTP_USER && process.env.SMTP_PASS) || Boolean(process.env.RESEND_API_KEY);
+    if (!emailDeliveryConfigured && !isDev) {
       return NextResponse.json(
         { error: "Email service is not configured. Please contact the administrator." },
         { status: 503 }
@@ -47,11 +48,11 @@ export async function POST(request: Request) {
       await OtpModel.deleteMany({ email: emailLower, purpose: "register" });
       await OtpModel.create({ email: emailLower, otp: otpCode, purpose: "register" });
 
-      // Send email via Resend if key is available
-      if (process.env.RESEND_API_KEY) {
+      // Send email via SMTP or Resend if a provider is configured
+      if (emailDeliveryConfigured) {
         await sendRegisterOtp(emailLower, name.trim(), otpCode);
       } else {
-        console.warn(`[DEV MODE] Skipping Resend delivery (no key). Simulated registration OTP for ${emailLower}: ${otpCode}`);
+        console.warn(`[DEV MODE] No email provider configured. Simulated registration OTP for ${emailLower}: ${otpCode}`);
       }
 
     } catch (dbErr: any) {
@@ -74,17 +75,17 @@ export async function POST(request: Request) {
       });
       console.log(`Registration OTP stored in-memory for ${emailLower}: ${otpCode}`);
 
-      // Send email via Resend if key is available
-      if (process.env.RESEND_API_KEY) {
+      // Send email via SMTP or Resend if a provider is configured
+      if (emailDeliveryConfigured) {
         await sendRegisterOtp(emailLower, name.trim(), otpCode);
       } else {
-        console.warn(`[DEV MODE] Skipping Resend delivery (no key). Simulated registration OTP for ${emailLower}: ${otpCode}`);
+        console.warn(`[DEV MODE] No email provider configured. Simulated registration OTP for ${emailLower}: ${otpCode}`);
       }
     }
 
     return NextResponse.json({ 
       success: true,
-      ...(isDev ? { devOtp: finalOtp } : {})
+      ...(!emailDeliveryConfigured && isDev ? { devOtp: finalOtp } : {})
     });
 
   } catch (error: any) {

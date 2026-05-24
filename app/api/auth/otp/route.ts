@@ -14,7 +14,8 @@ export async function POST(request: Request) {
     }
 
     const isDev = process.env.NODE_ENV === "development";
-    if (!process.env.RESEND_API_KEY && !isDev) {
+    const emailDeliveryConfigured = Boolean(process.env.SMTP_USER && process.env.SMTP_PASS) || Boolean(process.env.RESEND_API_KEY);
+    if (!emailDeliveryConfigured && !isDev) {
       return NextResponse.json(
         { error: "Email service is not configured. Please contact the administrator." },
         { status: 503 }
@@ -61,16 +62,16 @@ export async function POST(request: Request) {
       console.log(`OTP stored in-memory for ${emailLower}: ${otpCode}`);
     }
 
-    // Send email via Resend if key is available
-    if (process.env.RESEND_API_KEY) {
+    // Send email via SMTP or Resend if a provider is configured
+    if (emailDeliveryConfigured) {
       await sendLoginOtp(emailLower, otpCode);
     } else {
-      console.warn(`[DEV MODE] Skipping Resend delivery (no key). Simulated login OTP for ${emailLower}: ${otpCode}`);
+      console.warn(`[DEV MODE] No email provider configured. Simulated login OTP for ${emailLower}: ${otpCode}`);
     }
 
     return NextResponse.json({ 
       success: true,
-      ...(isDev ? { devOtp: otpCode } : {})
+      ...(!emailDeliveryConfigured && isDev ? { devOtp: otpCode } : {})
     });
 
   } catch (error: any) {
